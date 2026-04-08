@@ -1,0 +1,89 @@
+services:
+  registry-db:
+    image: postgres:15-alpine
+    container_name: registry-db
+    environment:
+      POSTGRES_DB: registry_db
+      POSTGRES_USER: registry_user
+      POSTGRES_PASSWORD: registry_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - registry-db-data:/var/lib/postgresql/data
+      - ./init_registry.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U registry_user -d registry_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  telemetry-db:
+    image: postgres:15-alpine
+    container_name: telemetry-db
+    environment:
+      POSTGRES_DB: telemetry_db
+      POSTGRES_USER: telemetry_user
+      POSTGRES_PASSWORD: telemetry_pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - telemetry-db-data:/var/lib/postgresql/data
+      - ./init_telemetry.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U telemetry_user -d telemetry_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  device-registry:
+    build:
+      context: ./device-registry
+      dockerfile: Dockerfile
+    container_name: device-registry
+    ports:
+      - "7001:7001"
+    environment:
+      PORT: 7001
+      DB_HOST: registry-db
+      DB_PORT: 5432
+      DB_NAME: registry_db
+      DB_USER: registry_user
+      DB_PASSWORD: registry_pass
+    depends_on:
+      registry-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7001/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  telemetry-service:
+    build:
+      context: ./telemetry-service
+      dockerfile: Dockerfile
+    container_name: telemetry-service
+    ports:
+      - "7002:7002"
+    environment:
+      PORT: 7002
+      DB_HOST: telemetry-db
+      DB_PORT: 5432
+      DB_NAME: telemetry_db
+      DB_USER: telemetry_user
+      DB_PASSWORD: telemetry_pass
+      DEVICE_REGISTRY_URL: http://device-registry:7001
+    depends_on:
+      telemetry-db:
+        condition: service_healthy
+      device-registry:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7002/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  registry-db-data:
+  telemetry-db-data:
